@@ -21,6 +21,7 @@ from dataset.adapters.yolo.yolo_pose_dataset import (
     _YoloPoseDataset,
     _YoloPoseDatasetConfig,
 )
+from dataset.pose_vision_dataset import PoseVisionDataset
 
 
 class TestYoloPoseDatasetConfig:
@@ -261,3 +262,97 @@ class TestYoloPoseDatasetAnnotationReading:
             yolo_pose_dataset_with_vis.read_yolo_annotation_file(
                 temp_detect_annotation_filepath
             )
+
+
+class TestCreateDatasetYaml:
+    def test_find_num_keypoints(
+        self,
+        yaml_pose_data: _RawYamlData,
+        pose_vision_dataset_no_vis: PoseVisionDataset,
+    ):
+        """Tests the _find_num_keypoints_for_pose_vision_dataset method."""
+        ypc: _YoloPoseDatasetConfig = _YoloPoseDatasetConfig(
+            raw_yaml_data=yaml_pose_data
+        )
+        assert (
+            ypc._find_num_keypoints_for_pose_vision_dataset(pose_vision_dataset_no_vis)
+            == 2
+        )
+
+    def test_find_num_keypoints_uneven_number_of_keypoints_per_class(
+        self,
+        yaml_pose_data: _RawYamlData,
+        pose_vision_dataset_uneven_kpts: PoseVisionDataset,
+    ):
+        """Tests the _find_num_keypoints_for_pose_vision_dataset method with unequal keypoints."""
+        ypc: _YoloPoseDatasetConfig = _YoloPoseDatasetConfig(
+            raw_yaml_data=yaml_pose_data
+        )
+
+        with pytest.raises(YoloDatasetConfigError, match="same number of keypoints"):
+            ypc._find_num_keypoints_for_pose_vision_dataset(
+                pose_vision_dataset_uneven_kpts
+            )
+
+    def test_find_num_dims_two(
+        self,
+        yaml_pose_data: _RawYamlData,
+        pose_vision_dataset_no_vis: PoseVisionDataset,
+    ):
+        """Tests the _find_num_dims_for_pose_vision_dataset when all keypoints are visible."""
+        ypc: _YoloPoseDatasetConfig = _YoloPoseDatasetConfig(
+            raw_yaml_data=yaml_pose_data
+        )
+        assert (
+            ypc._find_num_dims_for_pose_vision_dataset(pose_vision_dataset_no_vis) == 2
+        )
+
+    def test_find_num_dims_three(
+        self,
+        yaml_pose_data: _RawYamlData,
+        pose_vision_dataset_with_vis: PoseVisionDataset,
+    ):
+        """Tests the _find_num_dims_for_pose_vision_dataset when not all keypoints are visible."""
+        ypc: _YoloPoseDatasetConfig = _YoloPoseDatasetConfig(
+            raw_yaml_data=yaml_pose_data
+        )
+        assert (
+            ypc._find_num_dims_for_pose_vision_dataset(pose_vision_dataset_with_vis)
+            == 3
+        )
+
+    def test_yaml_data(
+        self,
+        yaml_pose_data: _RawYamlData,
+        pose_vision_dataset_with_vis: PoseVisionDataset,
+        tmp_path: Path,
+    ):
+        """Tests that the dataset yaml data outputted is accurate."""
+        ydc: _YoloPoseDatasetConfig = _YoloPoseDatasetConfig(
+            raw_yaml_data=yaml_pose_data
+        )
+        computed_yaml_data: str = ydc.create_dataset_yaml_for_pose_vision_dataset(
+            pose_vision_dataset_with_vis, tmp_path
+        )
+        true_yaml_data: str = textwrap.dedent(
+            f"""
+            path: {tmp_path}
+            train: images/train
+            val: images/val
+            
+            kpt_shape: [2, 3]
+
+            names:
+              0: a
+              1: b
+
+            kpt_names:
+              0:
+                - alpha
+                - beta
+              1:
+                - gamma
+                - theta
+            """
+        ).strip("\n")
+        assert computed_yaml_data == true_yaml_data

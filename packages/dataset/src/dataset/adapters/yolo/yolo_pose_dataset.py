@@ -99,11 +99,151 @@ class _YoloPoseDatasetConfig(_YoloDetectDatasetConfig):
 
         return KeypointShape(num_keypoints=num_keypoints, num_dimensions=num_dimensions)
 
+    @classmethod
+    def create_dataset_yaml_for_pose_vision_dataset(
+        cls,
+        pose_vision_dataset: PoseVisionDataset,
+        output_folderpath: Path,
+        indent: int = 2,
+    ) -> str:
+        """Creates dataset.yaml content as a string for a given detect vision dataset.
+
+        Args:
+            pose_vision_dataset (DetectVisionDataset):
+                The pose dataset to create the dataset yaml for.
+            output_folderpath (Path):
+                The folderpath that will be saved to. Used to fill in the 'path' entry.
+            indent (int):
+                The number of lines to indent.
+
+        Returns:
+            A string containing the data for a dataset.yaml file for a yolo detect dataset.
+        """
+        if not output_folderpath.is_dir():
+            raise YoloDatasetConfigError(
+                f"Output folderpath supplied leads to a file, not a folder: {output_folderpath}."
+            )
+
+        yaml_lines: list[str] = []
+
+        # path
+        yaml_lines.append(f"path: {output_folderpath.resolve()}")
+
+        # splits
+        for split_name in pose_vision_dataset.splits:
+            yaml_lines.append(f"{split_name}: images/{split_name}")
+
+        if pose_vision_dataset.evaluation_sets:
+            yaml_lines.append("")
+
+        # eval sets
+        for eval_set_name in pose_vision_dataset.evaluation_sets:
+            yaml_lines.append(f"{eval_set_name}: images/{eval_set_name}")
+
+        # kpt_shape
+        yaml_lines.append("")
+        kpt_shape: tuple[int, int] = cls._find_kpt_shape_for_pose_vision_dataset(
+            pose_vision_dataset
+        )
+        yaml_lines.append(f"kpt_shape: [{kpt_shape[0]}, {kpt_shape[1]}]")
+
+        yaml_lines.append("")
+        yaml_lines.append("names:")
+        for name_ix, name in enumerate(pose_vision_dataset.names):
+            yaml_lines.append(" " * indent + f"{name_ix}: {name}")
+
+        yaml_lines.append("")
+        yaml_lines.append("kpt_names:")
+        for name_ix, name in enumerate(pose_vision_dataset.names):
+            yaml_lines.append(" " * indent + f"{name_ix}:")
+            for kpt_name in pose_vision_dataset.keypoint_names[name]:
+                yaml_lines.append(" " * (indent * 2) + f"- {kpt_name}")
+
+        return "\n".join(yaml_lines)
+
+    @classmethod
+    def _find_kpt_shape_for_pose_vision_dataset(
+        cls, pose_vision_dataset: PoseVisionDataset
+    ) -> tuple[int, int]:
+        """Finds the 'kpt_shape' tuple for the pose dataset yaml file.
+
+        Args:
+            pose_vision_dataset (PoseVisionDataset):
+                The pose vision dataset to get the keypoint shape for.
+
+        Returns:
+            A tuple with the keypoint shape and number of keypoint dimensions for the pose vision
+            dataset.
+        """
+        num_keypoints: int = cls._find_num_keypoints_for_pose_vision_dataset(
+            pose_vision_dataset
+        )
+        num_dims: int = cls._find_num_dims_for_pose_vision_dataset(pose_vision_dataset)
+
+        return (num_keypoints, num_dims)
+
+    @classmethod
+    def _find_num_keypoints_for_pose_vision_dataset(
+        cls, pose_vision_dataset: PoseVisionDataset
+    ) -> int:
+        """Finds the 'num_keypoints' for a vision dataset.
+
+        Args:
+            pose_vision_dataset (PoseVisionDataset):
+                The pose vision dataset to get the number of keypoints for.
+
+        Returns:
+            The number of keypoints that each detection will have.
+
+        Raises:
+            YoloDatasetConfigError:
+                If not all classes have the same number of keypoints. This is a requirement
+                imposed by the YOLO models.
+        """
+        keypoint_lengths_for_all_classes: dict[str, int] = {
+            class_name: len(kpt_names)
+            for (class_name, kpt_names) in pose_vision_dataset.keypoint_names.items()
+        }
+        all_keypoint_lengths_are_the_same: bool = (
+            len(set(keypoint_lengths_for_all_classes.values())) == 1
+        )
+        if not all_keypoint_lengths_are_the_same:
+            raise YoloDatasetConfigError(
+                "Not all classes have the same number of keypoints.\n",
+                "Number of keypoints for each class:\n",
+                f"{keypoint_lengths_for_all_classes}",
+            )
+
+        return next(iter(keypoint_lengths_for_all_classes.values()))
+
+    @classmethod
+    def _find_num_dims_for_pose_vision_dataset(
+        cls, pose_vision_dataset: PoseVisionDataset
+    ) -> int:
+        """Finds the 'num_dims' for a vision dataset.
+
+        Returns 2 if there is no visibility component, otherwise it returns 3.
+
+        Args:
+            pose_vision_dataset (PoseVisionDataset):
+                The pose vision dataset to get the number of dimensions for.
+
+        Returns:
+            The 'number of dimensions'. Essentially, a 2 if all the keypoints are visible, and 3
+            if there are keypoints that are missing or occluded.
+        """
+        for annotated_image in pose_vision_dataset.annotated_images:
+            for bbox_with_keypoints in annotated_image.annotations:
+                for keypoint in bbox_with_keypoints.keypoints:
+                    if keypoint.visibility != VisibilityStatus.VISIBLE:
+                        return 3
+        return 2
+
 
 class _YoloPoseDataset(_YoloDetectDataset):
     """A class that reads a yolo pose dataset from disk into a PoseVisionDataset."""
 
-    dataset_config: _YoloPoseDatasetConfig
+    dataset_config: _YoloPoseDatasetConfig  # pyright: ignore
 
     def read_yolo_annotation_file(
         self, path_to_yolo_annotation_file: Path
