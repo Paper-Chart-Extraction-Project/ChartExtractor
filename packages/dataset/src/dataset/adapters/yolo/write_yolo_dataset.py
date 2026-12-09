@@ -13,6 +13,8 @@ from dataset import (
     VisionDataset,
 )
 
+from .yolo_detect_dataset import _YoloDetectDataset
+
 
 def write_vision_dataset_to_yolo_dataset_on_disk(
     vision_dataset: VisionDataset,
@@ -49,7 +51,9 @@ def write_vision_dataset_to_yolo_dataset_on_disk(
 
     match vision_dataset:
         case DetectVisionDataset():
-            pass
+            _YoloDetectDataset.write_detect_vision_dataset_annotations_to_disk(
+                vision_dataset, folderpath
+            )
         case PoseVisionDataset():
             pass
 
@@ -137,6 +141,7 @@ def _write_images(
     im_id_to_ann_im_map: dict[ImageId, AnnotatedImage] = {
         ann_im.image_id: ann_im for ann_im in vision_dataset.annotated_images
     }
+
     for split_name, image_ids_in_split in vision_dataset.splits.items():
         for image_id in image_ids_in_split:  # pyright: ignore
             ann_im: AnnotatedImage = im_id_to_ann_im_map[image_id]

@@ -229,3 +229,32 @@ class TestCreateDatasetYaml:
             """
         ).strip("\n")
         assert computed_yaml_data == true_yaml_data
+
+
+class TestWriteAnnotationsToDisk:
+    """A collection of tests for the annotation writing class methods in _YoloDetectDataset."""
+
+    def test_create_ann_line_for_bbox(
+        self,
+        tmp_path: Path,
+        yolo_detect_dataset: _YoloDetectDataset,
+    ):
+        """Tests the method that writes a bounding box to a single line."""
+        bbox: BoundingBox = BoundingBox(
+            rectangle=Rectangle.from_left_top_right_bottom(
+                left=0.2, top=0.15, right=0.9, bottom=0.48
+            ),
+            category="test_category_03",
+        )
+        names: list[str] = [
+            "test_category_01",
+            "test_category_02",
+            "test_category_03",
+        ]
+        true_line: str = "2 0.55 0.315 0.7 0.33"
+
+        computed_line: str = (
+            yolo_detect_dataset.create_annotation_line_for_bounding_box(bbox, names)
+        )
+
+        assert computed_line == true_line
