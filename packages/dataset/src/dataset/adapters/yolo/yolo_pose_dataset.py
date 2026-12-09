@@ -99,11 +99,151 @@ class _YoloPoseDatasetConfig(_YoloDetectDatasetConfig):
 
         return KeypointShape(num_keypoints=num_keypoints, num_dimensions=num_dimensions)
 
+    @classmethod
+    def create_dataset_yaml_for_pose_vision_dataset(
+        cls,
+        pose_vision_dataset: PoseVisionDataset,
+        output_folderpath: Path,
+        indent: int = 2,
+    ) -> str:
+        """Creates dataset.yaml content as a string for a given detect vision dataset.
+
+        Args:
+            pose_vision_dataset (DetectVisionDataset):
+                The pose dataset to create the dataset yaml for.
+            output_folderpath (Path):
+                The folderpath that will be saved to. Used to fill in the 'path' entry.
+            indent (int):
+                The number of lines to indent.
+
+        Returns:
+            A string containing the data for a dataset.yaml file for a yolo detect dataset.
+        """
+        if not output_folderpath.is_dir():
+            raise YoloDatasetConfigError(
+                f"Output folderpath supplied leads to a file, not a folder: {output_folderpath}."
+            )
+
+        yaml_lines: list[str] = []
+
+        # path
+        yaml_lines.append(f"path: {output_folderpath.resolve()}")
+
+        # splits
+        for split_name in pose_vision_dataset.splits:
+            yaml_lines.append(f"{split_name}: images/{split_name}")
+
+        if pose_vision_dataset.evaluation_sets:
+            yaml_lines.append("")
+
+        # eval sets
+        for eval_set_name in pose_vision_dataset.evaluation_sets:
+            yaml_lines.append(f"{eval_set_name}: images/{eval_set_name}")
+
+        # kpt_shape
+        yaml_lines.append("")
+        kpt_shape: tuple[int, int] = cls._find_kpt_shape_for_pose_vision_dataset(
+            pose_vision_dataset
+        )
+        yaml_lines.append(f"kpt_shape: [{kpt_shape[0]}, {kpt_shape[1]}]")
+
+        yaml_lines.append("")
+        yaml_lines.append("names:")
+        for name_ix, name in enumerate(pose_vision_dataset.names):
+            yaml_lines.append(" " * indent + f"{name_ix}: {name}")
+
+        yaml_lines.append("")
+        yaml_lines.append("kpt_names:")
+        for name_ix, name in enumerate(pose_vision_dataset.names):
+            yaml_lines.append(" " * indent + f"{name_ix}:")
+            for kpt_name in pose_vision_dataset.keypoint_names[name]:
+                yaml_lines.append(" " * (indent * 2) + f"- {kpt_name}")
+
+        return "\n".join(yaml_lines)
+
+    @classmethod
+    def _find_kpt_shape_for_pose_vision_dataset(
+        cls, pose_vision_dataset: PoseVisionDataset
+    ) -> tuple[int, int]:
+        """Finds the 'kpt_shape' tuple for the pose dataset yaml file.
+
+        Args:
+            pose_vision_dataset (PoseVisionDataset):
+                The pose vision dataset to get the keypoint shape for.
+
+        Returns:
+            A tuple with the keypoint shape and number of keypoint dimensions for the pose vision
+            dataset.
+        """
+        num_keypoints: int = cls._find_num_keypoints_for_pose_vision_dataset(
+            pose_vision_dataset
+        )
+        num_dims: int = cls._find_num_dims_for_pose_vision_dataset(pose_vision_dataset)
+
+        return (num_keypoints, num_dims)
+
+    @classmethod
+    def _find_num_keypoints_for_pose_vision_dataset(
+        cls, pose_vision_dataset: PoseVisionDataset
+    ) -> int:
+        """Finds the 'num_keypoints' for a vision dataset.
+
+        Args:
+            pose_vision_dataset (PoseVisionDataset):
+                The pose vision dataset to get the number of keypoints for.
+
+        Returns:
+            The number of keypoints that each detection will have.
+
+        Raises:
+            YoloDatasetConfigError:
+                If not all classes have the same number of keypoints. This is a requirement
+                imposed by the YOLO models.
+        """
+        keypoint_lengths_for_all_classes: dict[str, int] = {
+            class_name: len(kpt_names)
+            for (class_name, kpt_names) in pose_vision_dataset.keypoint_names.items()
+        }
+        all_keypoint_lengths_are_the_same: bool = (
+            len(set(keypoint_lengths_for_all_classes.values())) == 1
+        )
+        if not all_keypoint_lengths_are_the_same:
+            raise YoloDatasetConfigError(
+                "Not all classes have the same number of keypoints.\n",
+                "Number of keypoints for each class:\n",
+                f"{keypoint_lengths_for_all_classes}",
+            )
+
+        return next(iter(keypoint_lengths_for_all_classes.values()))
+
+    @classmethod
+    def _find_num_dims_for_pose_vision_dataset(
+        cls, pose_vision_dataset: PoseVisionDataset
+    ) -> int:
+        """Finds the 'num_dims' for a vision dataset.
+
+        Returns 2 if there is no visibility component, otherwise it returns 3.
+
+        Args:
+            pose_vision_dataset (PoseVisionDataset):
+                The pose vision dataset to get the number of dimensions for.
+
+        Returns:
+            The 'number of dimensions'. Essentially, a 2 if all the keypoints are visible, and 3
+            if there are keypoints that are missing or occluded.
+        """
+        for annotated_image in pose_vision_dataset.annotated_images:
+            for bbox_with_keypoints in annotated_image.annotations:
+                for keypoint in bbox_with_keypoints.keypoints:
+                    if keypoint.visibility != VisibilityStatus.VISIBLE:
+                        return 3
+        return 2
+
 
 class _YoloPoseDataset(_YoloDetectDataset):
     """A class that reads a yolo pose dataset from disk into a PoseVisionDataset."""
 
-    dataset_config: _YoloPoseDatasetConfig
+    dataset_config: _YoloPoseDatasetConfig  # pyright: ignore
 
     def read_yolo_annotation_file(
         self, path_to_yolo_annotation_file: Path
@@ -298,3 +438,153 @@ class _YoloPoseDataset(_YoloDetectDataset):
             splits=cast(Splits, splits),
             evaluation_sets=extra_val_sets,
         )
+
+    @classmethod
+    def write_pose_vision_dataset_annotations_to_disk(
+        cls,
+        pose_vision_dataset: PoseVisionDataset,
+        output_folderpath: Path,
+    ) -> None:
+        """Writes a PoseVisionDataset to disk.
+
+        The output location should already be validated before calling this method.
+
+        Args:
+            pose_vision_dataset (PoseVisionDataset):
+                The pose vision dataset to write to disk.
+            output_folderpath (Path):
+                The location to write the yolo dataset to.
+        """
+        im_id_to_ann_im_map: dict[ImageId, AnnotatedImage[BoundingBoxWithKeypoints]] = {
+            ann_im.image_id: ann_im for ann_im in pose_vision_dataset.annotated_images
+        }
+
+        dims: int = _YoloPoseDatasetConfig._find_num_dims_for_pose_vision_dataset(
+            pose_vision_dataset
+        )
+
+        for split_name, image_ids_in_split in pose_vision_dataset.splits.items():
+            for image_id in image_ids_in_split:  # pyright: ignore
+                ann_im: AnnotatedImage = im_id_to_ann_im_map[image_id]
+                cls.write_pose_annotations_to_disk(
+                    ann_im,
+                    output_folderpath,
+                    pose_vision_dataset.names,
+                    pose_vision_dataset.keypoint_names,
+                    dims,
+                    split_name,
+                )
+
+        for (
+            eval_set_name,
+            image_ids_in_eval_set,
+        ) in pose_vision_dataset.evaluation_sets.items():
+            for image_id in image_ids_in_eval_set:
+                ann_im: AnnotatedImage = im_id_to_ann_im_map[image_id]
+                cls.write_pose_annotations_to_disk(
+                    ann_im,
+                    output_folderpath,
+                    pose_vision_dataset.names,
+                    pose_vision_dataset.keypoint_names,
+                    dims,
+                    eval_set_name,
+                )
+
+    @classmethod
+    def write_pose_annotations_to_disk(
+        cls,
+        annotated_image: AnnotatedImage[BoundingBoxWithKeypoints],
+        output_folderpath: Path,
+        names: list[str],
+        keypoint_names: dict[str, list[str]],
+        dims: int,
+        split: str,
+    ) -> None:
+        """Writes the annotations from an annotated_image to disk.
+
+        Args:
+            annotated_image (AnnotatedImage):
+                The annotated image whose annotations should be written to disk.
+            output_folderpath (Path):
+                The base folderpath to write the annotations to.
+            names (list[str]):
+                The ordered names of the bounding boxes.
+            keypoint_names (dict[str, list[str]]):
+                A dictionary mapping bounding box categories to an ordered list of keypoint names.
+            dims (int):
+                The visibility dimensions for the pose dataset.
+            split (str):
+                What split the annotated image belongs to.
+        """
+        annotation_file_lines: list[str] = [
+            cls.create_annotation_line_for_bounding_box_with_keypoints(
+                bbox_w_kpts, names, keypoint_names, dims
+            )
+            for bbox_w_kpts in annotated_image.annotations
+        ]
+        annotation_file_contents: str = "\n".join(annotation_file_lines)
+
+        annotation_file_path: Path = (
+            output_folderpath / "labels" / split / f"{annotated_image.image_id}.txt"
+        )
+
+        annotation_file_path.write_text(annotation_file_contents)
+
+    @classmethod
+    def create_annotation_line_for_bounding_box_with_keypoints(
+        cls,
+        bounding_box_with_keypoints: BoundingBoxWithKeypoints,
+        names: list[str],
+        keypoint_names: dict[str, list[str]],
+        dims: int,
+        significance: int = 6,
+    ) -> str:
+        """Creates a line for an annotation file for a given bounding box.
+
+        Args:
+            bounding_box_with_keypoints (BoundingBoxWithKeypoints):
+                The bounding box to make an annotation file entry for.
+            names (list[str]):
+                The ordered list of bounding box categories.
+            keypoint_names (dict[str, list[str]]):
+                A dictionary mapping bounding box categories to an ordered list of keypoint names.
+            dims (int):
+                The visibility dimensions for the pose dataset.
+            significance (int):
+                The number of digits to round the annotation values to.
+
+        Returns:
+            A string containing a single line for a yolo detect annotation file.
+            Does not terminate in a newline.
+        """
+        detect_portion: str = cls.create_annotation_line_for_bounding_box(
+            bounding_box_with_keypoints.bounding_box, names
+        )
+
+        pose_portion: str = ""
+
+        kpt_names: list[str] = keypoint_names[
+            bounding_box_with_keypoints.bounding_box.category
+        ]
+        sorted_keypoints: list[Keypoint] = sorted(
+            bounding_box_with_keypoints.keypoints,
+            key=lambda k: kpt_names.index(k.category),
+        )
+
+        for kpt in sorted_keypoints:
+            x: float = round(kpt.point.x, significance)
+            y: float = round(kpt.point.y, significance)
+            pose_portion += f" {x} {y}"
+
+            if dims == 3:
+                match kpt.visibility:
+                    case VisibilityStatus.MISSING:
+                        v: int = 0
+                    case VisibilityStatus.OCCLUDED:
+                        v: int = 1
+                    case VisibilityStatus.VISIBLE:
+                        v: int = 2
+
+                pose_portion += f" {v}"
+
+        return detect_portion + pose_portion

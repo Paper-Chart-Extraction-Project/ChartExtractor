@@ -10,16 +10,56 @@ from image import ImageMetadata
 
 from dataset import AnnotatedImage, DetectVisionDataset, ImageId, Splits
 
-from .exceptions import YoloDatasetError
+from .exceptions import YoloDatasetConfigError, YoloDatasetError
 from .warnings import YoloDatasetWarning
 from .yolo_dataset import _YoloDataset, _YoloDatasetConfig
 
 
 class _YoloDetectDatasetConfig(_YoloDatasetConfig):
-    """Reads, validates, and stores data from a yolo detect dataset.yaml file.
+    """Reads, validates, and stores data from a yolo detect dataset.yaml file."""
 
-    Identical to the base class, but exists for typing reasons.
-    """
+    @classmethod
+    def create_dataset_yaml_for_detect_vision_dataset(
+        cls,
+        detect_vision_dataset: DetectVisionDataset,
+        output_folderpath: Path,
+        indent: int = 2,
+    ) -> str:
+        """Creates dataset.yaml content as a string for a given detect vision dataset.
+
+        Args:
+            detect_vision_dataset (DetectVisionDataset):
+                The detect dataset to create the dataset yaml for.
+            output_folderpath (Path):
+                The folderpath that will be saved to. Used to fill in the 'path' entry.
+            indent (int):
+                The number of lines to indent.
+
+        Returns:
+            A string containing the data for a dataset.yaml file for a yolo detect dataset.
+        """
+        if not output_folderpath.is_dir():
+            raise YoloDatasetConfigError(
+                f"Output folderpath supplied leads to a file, not a folder: {output_folderpath}."
+            )
+
+        yaml_lines: list[str] = []
+        yaml_lines.append(f"path: {output_folderpath.resolve()}")
+
+        for split_name in detect_vision_dataset.splits:
+            yaml_lines.append(f"{split_name}: images/{split_name}")
+
+        if detect_vision_dataset.evaluation_sets:
+            yaml_lines.append("")
+
+        for eval_set_name in detect_vision_dataset.evaluation_sets:
+            yaml_lines.append(f"{eval_set_name}: images/{eval_set_name}")
+
+        yaml_lines.append("")
+        yaml_lines.append("names:")
+        for name_ix, name in enumerate(detect_vision_dataset.names):
+            yaml_lines.append(" " * indent + f"{name_ix}: {name}")
+        return "\n".join(yaml_lines)
 
 
 class _YoloDetectDataset(_YoloDataset):
@@ -165,7 +205,7 @@ class _YoloDetectDataset(_YoloDataset):
             }
             for split, split_image_paths in self.images.items()
         }
-        annotations: dict[str, dict[ImageId, list[Annotation]]] = {
+        annotations: dict[str, dict[ImageId, list[BoundingBox]]] = {  # pyright: ignore
             split: {
                 ann_path.stem: self.read_yolo_annotation_file(
                     path_to_yolo_annotation_file=ann_path
@@ -201,3 +241,104 @@ class _YoloDetectDataset(_YoloDataset):
             splits=cast(Splits, splits),
             evaluation_sets=extra_val_sets,
         )
+
+    @classmethod
+    def write_detect_vision_dataset_annotations_to_disk(
+        cls,
+        detect_vision_dataset: DetectVisionDataset,
+        output_folderpath: Path,
+    ) -> None:
+        """Writes a DetectVisionDataset to disk.
+
+        The output location should already be validated before calling this method.
+
+        Args:
+            detect_vision_dataset (DetectVisionDataset):
+                The detect vision dataset to write to disk.
+            output_folderpath (Path):
+                The location to write the yolo dataset to.
+        """
+        im_id_to_ann_im_map: dict[ImageId, AnnotatedImage[BoundingBox]] = {
+            ann_im.image_id: ann_im for ann_im in detect_vision_dataset.annotated_images
+        }
+
+        for split_name, image_ids_in_split in detect_vision_dataset.splits.items():
+            for image_id in image_ids_in_split:  # pyright: ignore
+                ann_im: AnnotatedImage = im_id_to_ann_im_map[image_id]
+                cls.write_detect_annotations_to_disk(
+                    ann_im,
+                    output_folderpath,
+                    detect_vision_dataset.names,
+                    split_name,
+                )
+
+        for (
+            eval_set_name,
+            image_ids_in_eval_set,
+        ) in detect_vision_dataset.evaluation_sets.items():
+            for image_id in image_ids_in_eval_set:
+                ann_im: AnnotatedImage = im_id_to_ann_im_map[image_id]
+                cls.write_detect_annotations_to_disk(
+                    ann_im,
+                    output_folderpath,
+                    detect_vision_dataset.names,
+                    eval_set_name,
+                )
+
+    @classmethod
+    def write_detect_annotations_to_disk(
+        cls,
+        annotated_image: AnnotatedImage[BoundingBox],
+        output_folderpath: Path,
+        names: list[str],
+        split: str,
+    ) -> None:
+        """Writes the annotations from an annotated_image to disk.
+
+        Args:
+            annotated_image (AnnotatedImage):
+                The annotated image whose annotations should be written to disk.
+            output_folderpath (Path):
+                The base folderpath to write the annotations to.
+            names (list[str]):
+                The ordered names of the bounding boxes.
+            split (str):
+                What split the annotated image belongs to.
+        """
+        annotation_file_lines: list[str] = [
+            cls.create_annotation_line_for_bounding_box(bbox, names)
+            for bbox in annotated_image.annotations
+        ]
+        annotation_file_contents: str = "\n".join(annotation_file_lines)
+
+        annotation_file_path: Path = (
+            output_folderpath / "labels" / split / f"{annotated_image.image_id}.txt"
+        )
+
+        annotation_file_path.write_text(annotation_file_contents)
+
+    @classmethod
+    def create_annotation_line_for_bounding_box(
+        cls, bounding_box: BoundingBox, names: list[str], significance: int = 6
+    ) -> str:
+        """Creates a line for an annotation file for a given bounding box.
+
+        Args:
+            bounding_box (BoundingBox):
+                The bounding box to make an annotation file entry for.
+            names (list[str]):
+                The ordered list of bounding box categories.
+
+        Returns:
+            A string containing a single line for a yolo detect annotation file.
+            Does not terminate in a newline.
+        """
+        x, y, w, h = bounding_box.rectangle.to_center_xywh()
+        x: float = round(x, significance)
+        y: float = round(y, significance)
+        w: float = round(w, significance)
+        h: float = round(h, significance)
+
+        category_ix: int = names.index(bounding_box.category)
+
+        return f"{category_ix} {x} {y} {w} {h}"

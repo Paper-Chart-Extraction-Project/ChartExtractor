@@ -1,4 +1,4 @@
-"""A module containing the main function of the yolo adapter subpackage: read_yolo_dataset."""
+"""A module containing the read_yolo_dataset function."""
 
 from pathlib import Path
 from typing import Literal

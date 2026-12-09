@@ -21,6 +21,7 @@ from dataset.adapters.yolo.yolo_pose_dataset import (
     _YoloPoseDataset,
     _YoloPoseDatasetConfig,
 )
+from dataset.pose_vision_dataset import PoseVisionDataset
 
 
 class TestYoloPoseDatasetConfig:
@@ -261,3 +262,147 @@ class TestYoloPoseDatasetAnnotationReading:
             yolo_pose_dataset_with_vis.read_yolo_annotation_file(
                 temp_detect_annotation_filepath
             )
+
+
+class TestCreateDatasetYaml:
+    def test_find_num_keypoints(
+        self,
+        yaml_pose_data: _RawYamlData,
+        pose_vision_dataset_no_vis: PoseVisionDataset,
+    ):
+        """Tests the _find_num_keypoints_for_pose_vision_dataset method."""
+        ypc: _YoloPoseDatasetConfig = _YoloPoseDatasetConfig(
+            raw_yaml_data=yaml_pose_data
+        )
+        assert (
+            ypc._find_num_keypoints_for_pose_vision_dataset(pose_vision_dataset_no_vis)
+            == 2
+        )
+
+    def test_find_num_keypoints_uneven_number_of_keypoints_per_class(
+        self,
+        yaml_pose_data: _RawYamlData,
+        pose_vision_dataset_uneven_kpts: PoseVisionDataset,
+    ):
+        """Tests the _find_num_keypoints_for_pose_vision_dataset method with unequal keypoints."""
+        ypc: _YoloPoseDatasetConfig = _YoloPoseDatasetConfig(
+            raw_yaml_data=yaml_pose_data
+        )
+
+        with pytest.raises(YoloDatasetConfigError, match="same number of keypoints"):
+            ypc._find_num_keypoints_for_pose_vision_dataset(
+                pose_vision_dataset_uneven_kpts
+            )
+
+    def test_find_num_dims_two(
+        self,
+        yaml_pose_data: _RawYamlData,
+        pose_vision_dataset_no_vis: PoseVisionDataset,
+    ):
+        """Tests the _find_num_dims_for_pose_vision_dataset when all keypoints are visible."""
+        ypc: _YoloPoseDatasetConfig = _YoloPoseDatasetConfig(
+            raw_yaml_data=yaml_pose_data
+        )
+        assert (
+            ypc._find_num_dims_for_pose_vision_dataset(pose_vision_dataset_no_vis) == 2
+        )
+
+    def test_find_num_dims_three(
+        self,
+        yaml_pose_data: _RawYamlData,
+        pose_vision_dataset_with_vis: PoseVisionDataset,
+    ):
+        """Tests the _find_num_dims_for_pose_vision_dataset when not all keypoints are visible."""
+        ypc: _YoloPoseDatasetConfig = _YoloPoseDatasetConfig(
+            raw_yaml_data=yaml_pose_data
+        )
+        assert (
+            ypc._find_num_dims_for_pose_vision_dataset(pose_vision_dataset_with_vis)
+            == 3
+        )
+
+    def test_yaml_data(
+        self,
+        yaml_pose_data: _RawYamlData,
+        pose_vision_dataset_with_vis: PoseVisionDataset,
+        tmp_path: Path,
+    ):
+        """Tests that the dataset yaml data outputted is accurate."""
+        ydc: _YoloPoseDatasetConfig = _YoloPoseDatasetConfig(
+            raw_yaml_data=yaml_pose_data
+        )
+        computed_yaml_data: str = ydc.create_dataset_yaml_for_pose_vision_dataset(
+            pose_vision_dataset_with_vis, tmp_path
+        )
+        true_yaml_data: str = textwrap.dedent(
+            f"""
+            path: {tmp_path}
+            train: images/train
+            val: images/val
+            
+            kpt_shape: [2, 3]
+
+            names:
+              0: a
+              1: b
+
+            kpt_names:
+              0:
+                - alpha
+                - beta
+              1:
+                - gamma
+                - theta
+            """
+        ).strip("\n")
+        assert computed_yaml_data == true_yaml_data
+
+
+class TestWritePoseAnnotationsToDisk:
+    """A collection of tests for the annotation writing class methods in _YoloDetectDataset."""
+
+    def test_create_ann_line_for_bbox_w_kpts_no_vis(
+        self,
+        tmp_path: Path,
+        yolo_pose_dataset_no_vis: _YoloPoseDataset,
+    ):
+        """Tests the method that writes a bounding box with keypoints to a single line."""
+        bbox: BoundingBox = BoundingBox(
+            rectangle=Rectangle.from_left_top_right_bottom(
+                left=0.2, top=0.15, right=0.9, bottom=0.48
+            ),
+            category="test_category_03",
+        )
+        keypoints: list[Keypoint] = [
+            Keypoint(
+                point=Point(x=0.4, y=0.4),
+                category="test_kpt_category_02",
+                visibility=VisibilityStatus.VISIBLE,
+            ),
+            Keypoint(
+                point=Point(x=0.88, y=0.17),
+                category="test_kpt_category_01",
+                visibility=VisibilityStatus.VISIBLE,
+            ),
+        ]
+        bbox_w_keypoints: BoundingBoxWithKeypoints = BoundingBoxWithKeypoints(
+            bounding_box=bbox, keypoints=keypoints
+        )
+        names: list[str] = [
+            "test_category_01",
+            "test_category_02",
+            "test_category_03",
+        ]
+        kpt_names: dict[str, list[str]] = {
+            "test_category_01": [],
+            "test_category_02": [],
+            "test_category_03": ["test_kpt_category_01", "test_kpt_category_02"],
+        }
+
+        true_line: str = "2 0.55 0.315 0.7 0.33 0.88 0.17 0.4 0.4"
+
+        computed_line: str = yolo_pose_dataset_no_vis.create_annotation_line_for_bounding_box_with_keypoints(
+            bbox_w_keypoints, names, kpt_names, 2
+        )
+
+        assert computed_line == true_line
