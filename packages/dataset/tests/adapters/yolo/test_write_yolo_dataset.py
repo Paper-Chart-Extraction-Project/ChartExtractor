@@ -2,40 +2,35 @@
 
 from pathlib import Path
 
-import pytest
+from dataset import ImageId, Splits
+from dataset.adapters.yolo.write_yolo_dataset import _create_folder_structure
 
-from dataset.adapters.yolo.yolo_dataset import _YoloDataset
 
+class TestCreateFolderStructure:
+    """A collection of tests for the _create_folder_structure function."""
 
-class TestCreateDirectoryStructure:
-    """A collection of tests for the create_directory_structure function."""
-
-    @pytest.mark.skip(reason="Not yet implemented.")
-    def test_no_eval_sets(self, yolo_detect_dataset: _YoloDataset, tmp_path: Path):
+    def test_no_eval_sets(self, tmp_path: Path):
         """Tests the function with a dataset that has no optional evaluation sets."""
+        splits: Splits = Splits(train=set(), val=set())
+        _create_folder_structure(tmp_path, splits, {})
 
-    @pytest.mark.skip(reason="Not yet implemented.")
-    def test_with_eval_sets(self, yolo_detect_dataset: _YoloDataset, tmp_path: Path):
+        assert (tmp_path / "images").exists()
+        assert (tmp_path / "labels").exists()
+        assert (tmp_path / "images" / "train").exists()
+        assert (tmp_path / "labels" / "train").exists()
+        assert (tmp_path / "images" / "val").exists()
+        assert (tmp_path / "labels" / "val").exists()
+
+    def test_with_eval_sets(self, tmp_path: Path):
         """Tests the function with a dataset that has optional evaluation sets."""
+        splits: Splits = Splits(train=set(), val=set())
+        extra_val_sets: dict[str, set[ImageId]] = {
+            "test_2": set(),
+            "backgrounds": set(),
+        }
+        _create_folder_structure(tmp_path, splits, extra_val_sets)
 
-
-class TestWriteDatasetYamltoDisk:
-    """A collection of tests for the write_dataset_yaml_to_disk function."""
-
-    @pytest.mark.skip(reason="Not yet implemented.")
-    def test_write_detect_dataset_yaml_no_eval_sets(
-        self, yolo_detect_dataset: _YoloDataset, tmp_path: Path
-    ):
-        """Tests the function with a detect dataset and no optional evaluation sets."""
-
-    @pytest.mark.skip(reason="Not yet implemented.")
-    def test_write_detect_dataset_yaml_with_eval_sets(
-        self, yolo_detect_dataset: _YoloDataset, tmp_path: Path
-    ):
-        """Tests the function with a detect dataset and optional evaluation sets."""
-
-    @pytest.mark.skip(reason="Not yet implemented.")
-    def test_write_pose_dataset_yaml(
-        self, yolo_detect_dataset: _YoloDataset, tmp_path: Path
-    ):
-        """Tests the function with a pose dataset."""
+        assert (tmp_path / "images" / "test_2").exists()
+        assert (tmp_path / "labels" / "test_2").exists()
+        assert (tmp_path / "images" / "backgrounds").exists()
+        assert (tmp_path / "labels" / "backgrounds").exists()
