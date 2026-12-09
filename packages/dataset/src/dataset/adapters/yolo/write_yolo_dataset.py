@@ -14,6 +14,7 @@ from dataset import (
 )
 
 from .yolo_detect_dataset import _YoloDetectDataset
+from .yolo_pose_dataset import _YoloPoseDataset
 
 
 def write_vision_dataset_to_yolo_dataset_on_disk(
@@ -55,7 +56,9 @@ def write_vision_dataset_to_yolo_dataset_on_disk(
                 vision_dataset, folderpath
             )
         case PoseVisionDataset():
-            pass
+            _YoloPoseDataset.write_pose_vision_dataset_annotations_to_disk(
+                vision_dataset, folderpath
+            )
 
 
 def _validate_folderpath(folderpath: Path, exists: bool, must_be_empty: bool) -> None:

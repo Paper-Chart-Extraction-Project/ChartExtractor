@@ -231,7 +231,7 @@ class TestCreateDatasetYaml:
         assert computed_yaml_data == true_yaml_data
 
 
-class TestWriteAnnotationsToDisk:
+class TestWriteDetectAnnotationsToDisk:
     """A collection of tests for the annotation writing class methods in _YoloDetectDataset."""
 
     def test_create_ann_line_for_bbox(

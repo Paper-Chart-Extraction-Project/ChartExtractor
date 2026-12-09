@@ -356,3 +356,53 @@ class TestCreateDatasetYaml:
             """
         ).strip("\n")
         assert computed_yaml_data == true_yaml_data
+
+
+class TestWritePoseAnnotationsToDisk:
+    """A collection of tests for the annotation writing class methods in _YoloDetectDataset."""
+
+    def test_create_ann_line_for_bbox_w_kpts_no_vis(
+        self,
+        tmp_path: Path,
+        yolo_pose_dataset_no_vis: _YoloPoseDataset,
+    ):
+        """Tests the method that writes a bounding box with keypoints to a single line."""
+        bbox: BoundingBox = BoundingBox(
+            rectangle=Rectangle.from_left_top_right_bottom(
+                left=0.2, top=0.15, right=0.9, bottom=0.48
+            ),
+            category="test_category_03",
+        )
+        keypoints: list[Keypoint] = [
+            Keypoint(
+                point=Point(x=0.4, y=0.4),
+                category="test_kpt_category_02",
+                visibility=VisibilityStatus.VISIBLE,
+            ),
+            Keypoint(
+                point=Point(x=0.88, y=0.17),
+                category="test_kpt_category_01",
+                visibility=VisibilityStatus.VISIBLE,
+            ),
+        ]
+        bbox_w_keypoints: BoundingBoxWithKeypoints = BoundingBoxWithKeypoints(
+            bounding_box=bbox, keypoints=keypoints
+        )
+        names: list[str] = [
+            "test_category_01",
+            "test_category_02",
+            "test_category_03",
+        ]
+        kpt_names: dict[str, list[str]] = {
+            "test_category_01": [],
+            "test_category_02": [],
+            "test_category_03": ["test_kpt_category_01", "test_kpt_category_02"],
+        }
+
+        true_line: str = "2 0.55 0.315 0.7 0.33 0.88 0.17 0.4 0.4"
+
+        computed_line: str = yolo_pose_dataset_no_vis.create_annotation_line_for_bounding_box_with_keypoints(
+            bbox_w_keypoints, names, kpt_names, 2
+        )
+
+        assert computed_line == true_line
