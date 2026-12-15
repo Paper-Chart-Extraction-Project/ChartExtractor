@@ -1,0 +1,21 @@
+[project]
+name = "training"
+version = "0.1.0"
+description = "Add your description here"
+readme = "README.md"
+authors = [
+    { name = "Ryan Folks", email = "rfolks92@gmail.com" }
+]
+requires-python = ">=3.14"
+dependencies = [
+    "onnx>=1.23.2",
+    "pyyaml>=6.0.5",
+]
+
+[project.scripts]
+inject-pose-keypoints = "training.inject_pose_keypoints_into_onnx_metadata:main"
+training = "training:main"
+
+[build-system]
+requires = ["uv_build>=0.13.8,<0.14.0"]
+build-backend = "uv_build"
