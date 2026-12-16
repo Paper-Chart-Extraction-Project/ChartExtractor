@@ -231,7 +231,7 @@ class OnnxYolov11DetectionModel(BaseModel):
         preprocessed_img: np.ndarray = preprocessed_img.transpose((2, 0, 1))
         preprocessed_img: np.ndarray = np.expand_dims(preprocessed_img, axis=0)
 
-        pred_results: list[list[np.ndarray]] = self.model.run(  # pyright: ignore
+        pred_results: np.ndarray = self.model.run(  # pyright: ignore
             None, {"images": preprocessed_img}
         )
 
@@ -280,7 +280,7 @@ class OnnxYolov11DetectionModel(BaseModel):
 
     def _cull_detections(
         self,
-        pred_results: list[list[np.ndarray]],
+        pred_results: np.ndarray,
         confidence_threshold: float,
         iou_threshold: float,
     ) -> np.ndarray:
