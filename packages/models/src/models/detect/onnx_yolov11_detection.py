@@ -139,7 +139,7 @@ class OnnxYolov11DetectionModel(BaseModel):
     metadata: _OnnxYolov11DetectionMetadata
 
     @classmethod
-    def from_path(cls, model_weights_filepath: Path):
+    def from_path(cls, model_weights_filepath: Path) -> OnnxYolov11DetectionModel:
         """Initializes the onnx model.
 
         Args:

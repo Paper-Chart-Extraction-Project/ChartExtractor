@@ -186,7 +186,7 @@ class OnnxYolov11PoseModel(BaseModel):
     metadata: _OnnxYolov11PoseMetadata
 
     @classmethod
-    def from_path(cls, model_weights_filepath: Path):
+    def from_path(cls, model_weights_filepath: Path) -> OnnxYolov11PoseModel:
         """Initializes the onnx model.
 
         Args:
